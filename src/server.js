@@ -1,0 +1,65 @@
+import express from 'express';
+import { shopifyGraphQL } from './shopify.js';
+import { supabase } from './supabase.js';
+
+const app = express();
+app.use(express.json());
+
+// Hälsokontroll
+app.get('/health', (req, res) => {
+  res.json({ ok: true, app: '13jel Studio', time: new Date().toISOString() });
+});
+
+// Test: hämta alla mönster med licensvarianter från Shopify
+app.get('/api/products', async (req, res, next) => {
+  try {
+    const data = await shopifyGraphQL(`
+      query {
+        products(first: 50, sortKey: TITLE) {
+          nodes {
+            id
+            title
+            status
+            tags
+            featuredMedia {
+              preview { image { url } }
+            }
+            variants(first: 10) {
+              nodes { id title sku price }
+            }
+          }
+        }
+      }
+    `);
+    res.json(data.products.nodes);
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Test: kontrollera att Supabase svarar
+app.get('/api/db-check', async (req, res, next) => {
+  try {
+    const { count, error } = await supabase
+      .from('logs')
+      .select('*', { count: 'exact', head: true });
+    if (error) throw error;
+    res.json({ ok: true, logs: count });
+  } catch (error) {
+    next(error);
+  }
+});
+
+// Felhantering
+app.use((error, req, res, next) => {
+  console.error(error);
+  res.status(500).json({ ok: false, error: error.message });
+});
+
+// Lokalt: starta servern. På Vercel exporteras appen istället.
+if (!process.env.VERCEL) {
+  const port = process.env.PORT || 3000;
+  app.listen(port, () => console.log(`13jel Studio kör på http://localhost:${port}`));
+}
+
+export default app;
