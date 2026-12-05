@@ -1,11 +1,12 @@
 {
   "name": "13jel-studio",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "node --watch --env-file=.env src/server.js",
-    "start": "node src/server.js"
+    "start": "node src/server.js",
+    "webhooks:register": "node --env-file=.env scripts/register-webhook.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.47.0",

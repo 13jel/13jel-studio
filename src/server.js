@@ -3,6 +3,7 @@ import { shopifyGraphQL } from './shopify.js';
 import { supabase } from './supabase.js';
 import { requireAdmin } from './auth.js';
 import logsRouter from './routes/logs.js';
+import webhooksRouter from './routes/webhooks.js';
 
 const app = express();
 
@@ -13,6 +14,9 @@ app.get('/', (req, res) => res.redirect('/logs'));
 app.get('/health', (req, res) => {
   res.json({ ok: true, app: '13jel Studio', time: new Date().toISOString() });
 });
+
+// Webhooks från Shopify – skyddas med HMAC istället för lösenord
+app.use(webhooksRouter);
 
 // ---------- Allt nedanför kräver inloggning ----------
 
