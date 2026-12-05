@@ -1,15 +1,14 @@
 import express from 'express';
-import { shopifyGraphQL } from './shopify.js';
 import { supabase } from './supabase.js';
 import { requireAdmin } from './auth.js';
+import { listProducts } from './products.js';
 import logsRouter from './routes/logs.js';
 import webhooksRouter from './routes/webhooks.js';
+import batchRouter from './routes/batch.js';
 
 const app = express();
 
 // ---------- Publika routes ----------
-
-app.get('/', (req, res) => res.redirect('/logs'));
 
 app.get('/health', (req, res) => {
   res.json({ ok: true, app: '13jel Studio', time: new Date().toISOString() });
@@ -24,30 +23,15 @@ app.use(requireAdmin);
 app.use(express.json());
 app.use(express.urlencoded({ extended: false }));
 
+app.get('/', (req, res) => res.redirect('/batch'));
+
+app.use(batchRouter);
 app.use(logsRouter);
 
-// Test: hämta alla mönster med licensvarianter från Shopify
+// Alla mönster som JSON
 app.get('/api/products', async (req, res, next) => {
   try {
-    const data = await shopifyGraphQL(`
-      query {
-        products(first: 50, sortKey: TITLE) {
-          nodes {
-            id
-            title
-            status
-            tags
-            featuredMedia {
-              preview { image { url } }
-            }
-            variants(first: 10) {
-              nodes { id title sku price }
-            }
-          }
-        }
-      }
-    `);
-    res.json(data.products.nodes);
+    res.json(await listProducts());
   } catch (error) {
     next(error);
   }
