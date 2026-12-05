@@ -1,14 +1,26 @@
 import express from 'express';
 import { shopifyGraphQL } from './shopify.js';
 import { supabase } from './supabase.js';
+import { requireAdmin } from './auth.js';
+import logsRouter from './routes/logs.js';
 
 const app = express();
-app.use(express.json());
 
-// Hälsokontroll
+// ---------- Publika routes ----------
+
+app.get('/', (req, res) => res.redirect('/logs'));
+
 app.get('/health', (req, res) => {
   res.json({ ok: true, app: '13jel Studio', time: new Date().toISOString() });
 });
+
+// ---------- Allt nedanför kräver inloggning ----------
+
+app.use(requireAdmin);
+app.use(express.json());
+app.use(express.urlencoded({ extended: false }));
+
+app.use(logsRouter);
 
 // Test: hämta alla mönster med licensvarianter från Shopify
 app.get('/api/products', async (req, res, next) => {
@@ -50,7 +62,8 @@ app.get('/api/db-check', async (req, res, next) => {
   }
 });
 
-// Felhantering
+// ---------- Felhantering ----------
+
 app.use((error, req, res, next) => {
   console.error(error);
   res.status(500).json({ ok: false, error: error.message });
