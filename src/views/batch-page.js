@@ -11,7 +11,13 @@ function formatPrice(product) {
 }
 
 function renderRow(product) {
-  const search = [product.title, product.status, ...product.tags, ...product.families]
+  const search = [
+    product.title,
+    product.status,
+    ...product.tags,
+    ...product.families,
+    ...product.collections.map((c) => c.title),
+  ]
     .join(' ')
     .toLowerCase();
 
@@ -31,7 +37,7 @@ function renderRow(product) {
     </tr>`;
 }
 
-export function renderBatchPage({ products, actions, error = '' }) {
+export function renderBatchPage({ products, actions, context, error = '' }) {
   const actionOptions = actions
     .map((action) => `<option value="${action.id}">${escapeHtml(action.label)}</option>`)
     .join('');
@@ -41,21 +47,21 @@ export function renderBatchPage({ products, actions, error = '' }) {
       (action) => `
       <fieldset data-action-fields="${action.id}">
         <p class="muted">${escapeHtml(action.description)}</p>
-        ${action.renderFields()}
+        ${action.renderFields(context)}
       </fieldset>`
     )
     .join('');
 
   const body = `
     <h1>Batch</h1>
-    <p class="muted">Välj mönster, välj åtgärd och ställ in hur den ska köras. Allt loggas med ett gemensamt batch-ID.</p>
+    <p class="muted">Välj mönster, välj åtgärd och ställ in hur den ska köras. Du får se alla ändringar innan något sparas.</p>
 
-    <form method="post" action="/batch/run" data-batch-form>
+    <form method="post" action="/batch/preview" data-batch-form>
       <h2>1. Välj mönster</h2>
 
       <div class="toolbar">
         <label>Filtrera listan
-          <input type="search" data-filter placeholder="Namn, tagg, status, färg…">
+          <input type="search" data-filter placeholder="Namn, tagg, kollektion, färg…">
         </label>
         <label class="checkbox">
           <input type="checkbox" data-select-all> Välj alla synliga
@@ -79,7 +85,7 @@ export function renderBatchPage({ products, actions, error = '' }) {
         <tbody>${products.map(renderRow).join('')}</tbody>
       </table>
 
-      <h2>2. Välj åtgärd</h2>
+      <h2>2. Välj åtgärd och hur den ska köras</h2>
 
       <div class="panel">
         <label>Åtgärd
@@ -88,10 +94,10 @@ export function renderBatchPage({ products, actions, error = '' }) {
         ${actionFields}
       </div>
 
-      <h2>3. Kör</h2>
+      <h2>3. Förhandsgranska</h2>
 
       <p class="error-message" data-error>${escapeHtml(error)}</p>
-      <button type="submit">Kör batch</button>
+      <button type="submit">Förhandsgranska</button>
     </form>
 
     <script>
@@ -140,9 +146,7 @@ export function renderBatchPage({ products, actions, error = '' }) {
           if (!boxes().some((box) => box.checked)) {
             event.preventDefault();
             errorBox.textContent = 'Välj minst ett mönster.';
-            return;
           }
-          form.querySelector('button[type="submit"]').textContent = 'Kör…';
         });
       })();
     </script>

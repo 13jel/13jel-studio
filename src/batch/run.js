@@ -1,33 +1,44 @@
 import { randomUUID } from 'node:crypto';
-import { getAction } from './actions.js';
 import { listProducts } from '../products.js';
 import { log } from '../logger.js';
 
+async function selectedProducts(productIds) {
+  const all = await listProducts();
+  return all.filter((product) => productIds.includes(product.id));
+}
+
+/**
+ * Förhandsgranskning – räknar ut ändringarna utan att spara något.
+ */
+export async function planBatch({ action, productIds, params, context }) {
+  const products = await selectedProducts(productIds);
+  return products.map((product) => ({
+    product,
+    plan: action.plan(product, params, context),
+  }));
+}
+
 /**
  * Kör en åtgärd på flera produkter.
- * Varje produkt loggas för sig med före/efter, och hela körningen
- * delar ett batch-ID så att den kan granskas i /logs?batch=…
+ * Planen räknas om med färsk data precis innan körning.
+ * Varje produkt loggas med före/efter och alla rader delar samma batch-ID.
  */
-export async function runBatch({ actionId, productIds, params }) {
-  const action = getAction(actionId);
-  if (!action) throw new Error(`Okänd åtgärd: ${actionId}`);
-
+export async function runBatch({ action, productIds, params, context }) {
   const batchId = randomUUID();
-  const allProducts = await listProducts();
-  const selected = allProducts.filter((product) => productIds.includes(product.id));
+  const products = await selectedProducts(productIds);
 
   await log({
     source: 'batch',
     action: 'batch.started',
     status: 'info',
     batchId,
-    message: `${action.label} på ${selected.length} mönster`,
-    after: { action: actionId, params, productIds },
+    message: `${action.label} på ${products.length} mönster`,
+    after: { action: action.id, params, productIds },
   });
 
   const results = [];
 
-  for (const product of selected) {
+  for (const product of products) {
     const base = {
       source: 'batch',
       batchId,
@@ -37,22 +48,34 @@ export async function runBatch({ actionId, productIds, params }) {
     };
 
     try {
-      const result = await action.apply(product, params);
+      const plan = action.plan(product, params, context);
 
-      if (result.skipped) {
-        await log({ ...base, action: `${action.logAction}.skipped`, status: 'info', message: result.message });
-        results.push({ product, status: 'skipped', message: result.message });
+      if (plan.skip) {
+        await log({ ...base, action: `${action.logAction}.skipped`, status: 'info', message: plan.skip });
+        results.push({ product, status: 'skipped', message: plan.skip });
         continue;
       }
+
+      const outcome = await action.execute(product, plan, params, context);
+      const after = outcome.after ?? plan.after;
 
       await log({
         ...base,
         action: action.logAction,
-        before: result.before,
-        after: result.after,
-        message: result.message,
+        before: plan.before,
+        after,
+        message: outcome.message,
       });
-      results.push({ product, status: 'success', ...result });
+
+      results.push({
+        product,
+        status: 'success',
+        message: outcome.message,
+        beforeText: plan.beforeText,
+        beforeColors: plan.beforeColors,
+        afterText: outcome.message,
+        preview: outcome.preview,
+      });
     } catch (error) {
       await log({ ...base, action: `${action.logAction}.failed`, status: 'error', message: error.message });
       results.push({ product, status: 'error', message: error.message });

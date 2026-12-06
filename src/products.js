@@ -19,7 +19,7 @@ const PRODUCT_FIELDS = `
   variants(first: 10) {
     nodes { id title sku price }
   }
-  collections(first: 10) {
+  collections(first: 20) {
     nodes { id title }
   }
 `;
@@ -52,6 +52,14 @@ function normalize(node) {
   };
 }
 
+function assertNoUserErrors(userErrors, context) {
+  if (userErrors?.length) {
+    throw new Error(`${context}: ${userErrors.map((e) => e.message).join(', ')}`);
+  }
+}
+
+/* ---------- Läsa ---------- */
+
 /**
  * Hämtar alla produkter (pagineras med 100 åt gången).
  */
@@ -78,8 +86,21 @@ export async function listProducts() {
 }
 
 /**
- * Sparar palett, dominant färg och färgfamiljer som metafält.
+ * Manuella kollektioner – bara dessa kan man lägga till/ta bort produkter i.
  */
+export async function listManualCollections() {
+  const data = await shopifyGraphQL(`
+    query {
+      collections(first: 100, sortKey: TITLE, query: "collection_type:custom") {
+        nodes { id title }
+      }
+    }
+  `);
+  return data.collections.nodes;
+}
+
+/* ---------- Palett ---------- */
+
 export async function setProductPalette(productId, { colors, dominant, families }) {
   const data = await shopifyGraphQL(
     `mutation SetPalette($metafields: [MetafieldsSetInput!]!) {
@@ -115,8 +136,92 @@ export async function setProductPalette(productId, { colors, dominant, families 
     }
   );
 
-  const { userErrors } = data.metafieldsSet;
-  if (userErrors.length) {
-    throw new Error(`Kunde inte spara palett: ${userErrors.map((e) => e.message).join(', ')}`);
-  }
+  assertNoUserErrors(data.metafieldsSet.userErrors, 'Kunde inte spara palett');
+}
+
+/* ---------- Pris ---------- */
+
+/**
+ * @param {{ id: string, price: number }[]} variants
+ */
+export async function updateVariantPrices(productId, variants) {
+  const data = await shopifyGraphQL(
+    `mutation UpdatePrices($productId: ID!, $variants: [ProductVariantsBulkInput!]!) {
+      productVariantsBulkUpdate(productId: $productId, variants: $variants) {
+        productVariants { id price }
+        userErrors { field message }
+      }
+    }`,
+    {
+      productId,
+      variants: variants.map((v) => ({ id: v.id, price: v.price.toFixed(2) })),
+    }
+  );
+
+  assertNoUserErrors(data.productVariantsBulkUpdate.userErrors, 'Kunde inte uppdatera priser');
+}
+
+/* ---------- Taggar ---------- */
+
+export async function addProductTags(productId, tags) {
+  const data = await shopifyGraphQL(
+    `mutation AddTags($id: ID!, $tags: [String!]!) {
+      tagsAdd(id: $id, tags: $tags) { userErrors { field message } }
+    }`,
+    { id: productId, tags }
+  );
+  assertNoUserErrors(data.tagsAdd.userErrors, 'Kunde inte lägga till taggar');
+}
+
+export async function removeProductTags(productId, tags) {
+  const data = await shopifyGraphQL(
+    `mutation RemoveTags($id: ID!, $tags: [String!]!) {
+      tagsRemove(id: $id, tags: $tags) { userErrors { field message } }
+    }`,
+    { id: productId, tags }
+  );
+  assertNoUserErrors(data.tagsRemove.userErrors, 'Kunde inte ta bort taggar');
+}
+
+/* ---------- Kollektioner ---------- */
+
+export async function addProductToCollection(collectionId, productId) {
+  const data = await shopifyGraphQL(
+    `mutation AddToCollection($id: ID!, $productIds: [ID!]!) {
+      collectionAddProducts(id: $id, productIds: $productIds) {
+        collection { id }
+        userErrors { field message }
+      }
+    }`,
+    { id: collectionId, productIds: [productId] }
+  );
+  assertNoUserErrors(data.collectionAddProducts.userErrors, 'Kunde inte lägga till i kollektion');
+}
+
+export async function removeProductFromCollection(collectionId, productId) {
+  const data = await shopifyGraphQL(
+    `mutation RemoveFromCollection($id: ID!, $productIds: [ID!]!) {
+      collectionRemoveProducts(id: $id, productIds: $productIds) {
+        job { id }
+        userErrors { field message }
+      }
+    }`,
+    { id: collectionId, productIds: [productId] }
+  );
+  assertNoUserErrors(data.collectionRemoveProducts.userErrors, 'Kunde inte ta bort från kollektion');
+}
+
+/* ---------- Status ---------- */
+
+export async function updateProductStatus(productId, status) {
+  const data = await shopifyGraphQL(
+    `mutation UpdateStatus($product: ProductUpdateInput!) {
+      productUpdate(product: $product) {
+        product { id status }
+        userErrors { field message }
+      }
+    }`,
+    { product: { id: productId, status } }
+  );
+  assertNoUserErrors(data.productUpdate.userErrors, 'Kunde inte ändra status');
 }

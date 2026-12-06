@@ -2,6 +2,20 @@ import { layout, escapeHtml, swatches } from './layout.js';
 
 const STATUS_LABELS = { success: 'Lyckades', skipped: 'Hoppades över', error: 'Fel' };
 
+function renderResult(result) {
+  if (result.status !== 'success') return escapeHtml(result.message ?? '');
+
+  const before = result.beforeColors?.length
+    ? swatches(result.beforeColors)
+    : escapeHtml(result.beforeText ?? '');
+
+  const after = result.preview?.length
+    ? `${swatches(result.preview)} <span class="muted">${escapeHtml(result.message ?? '')}</span>`
+    : `<strong>${escapeHtml(result.afterText ?? '')}</strong>`;
+
+  return before ? `${before} → ${after}` : after;
+}
+
 export function renderBatchResultPage({ batchId, action, results, summary }) {
   const rows = results
     .map(
@@ -10,8 +24,7 @@ export function renderBatchResultPage({ batchId, action, results, summary }) {
         <td>${result.product.imageUrl ? `<img class="thumb" src="${escapeHtml(result.product.imageUrl)}" alt="">` : ''}</td>
         <td><strong>${escapeHtml(result.product.title)}</strong></td>
         <td><span class="badge badge-${result.status}">${STATUS_LABELS[result.status]}</span></td>
-        <td>${result.preview ? swatches(result.preview) : ''}</td>
-        <td>${escapeHtml(result.message ?? '')}</td>
+        <td>${renderResult(result)}</td>
       </tr>`
     )
     .join('');
@@ -28,7 +41,7 @@ export function renderBatchResultPage({ batchId, action, results, summary }) {
 
     <table>
       <thead>
-        <tr><th>Bild</th><th>Mönster</th><th>Status</th><th>Resultat</th><th>Meddelande</th></tr>
+        <tr><th>Bild</th><th>Mönster</th><th>Status</th><th>Resultat</th></tr>
       </thead>
       <tbody>${rows}</tbody>
     </table>
