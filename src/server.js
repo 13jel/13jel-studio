@@ -5,6 +5,7 @@ import { listProducts } from './products.js';
 import logsRouter from './routes/logs.js';
 import webhooksRouter from './routes/webhooks.js';
 import batchRouter from './routes/batch.js';
+import downloadsRouter from './routes/downloads.js';
 
 const app = express();
 
@@ -16,6 +17,9 @@ app.get('/health', (req, res) => {
 
 // Webhooks från Shopify – skyddas med HMAC istället för lösenord
 app.use(webhooksRouter);
+
+// Nedladdningar för kunder – skyddas av licensnyckeln
+app.use(downloadsRouter);
 
 // ---------- Allt nedanför kräver inloggning ----------
 

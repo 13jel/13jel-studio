@@ -1,14 +1,16 @@
 import express, { Router } from 'express';
 import { verifyShopifyWebhook } from '../webhooks/verify.js';
-import { createLicensesForOrder } from '../licenses.js';
+import { createLicensesForOrder, markLicensesEmailed } from '../licenses.js';
 import { setOrderLicenses, addOrderTags, fulfillOrder } from '../shopify-orders.js';
+import { downloadUrl } from '../downloads.js';
+import { sendLicenseEmail } from '../email.js';
 import { log } from '../logger.js';
 
 const router = Router();
 
 /**
  * orders/paid
- * Betald order → licensnycklar → metafält → tagg → levererad
+ * Betald order → licenser → metafält → tagg → levererad → mejl
  *
  * express.raw behövs eftersom HMAC räknas på den råa bodyn.
  */
@@ -25,6 +27,7 @@ router.post('/webhooks/orders-paid', express.raw({ type: 'application/json' }), 
 
   const order = JSON.parse(req.body.toString('utf8'));
   const orderGid = order.admin_graphql_api_id;
+  const customerEmail = order.email || order.contact_email;
 
   const base = {
     source: 'webhook',
@@ -78,6 +81,7 @@ router.post('/webhooks/orders-paid', express.raw({ type: 'application/json' }), 
       product: license.product_title,
       license: license.variant_title,
       sku: license.sku,
+      download_url: downloadUrl(license.license_key),
     }));
 
     await setOrderLicenses(orderGid, metafieldValue);
@@ -102,6 +106,29 @@ router.post('/webhooks/orders-paid', express.raw({ type: 'application/json' }), 
         ? `${fulfilled.length} leveransorder markerade som levererade`
         : 'Inga öppna leveransordrar – ordern var redan levererad',
     });
+
+    // 6. Mejl till kunden (bara en gång per order)
+    const alreadySent = licenses.length > 0 && licenses.every((license) => license.email_sent_at);
+
+    if (!customerEmail) {
+      await log({ ...base, action: 'email.skipped', status: 'info', message: 'Ordern saknar e-postadress' });
+    } else if (alreadySent) {
+      await log({ ...base, action: 'email.skipped', status: 'info', message: 'Licensmejlet är redan skickat' });
+    } else {
+      try {
+        const emailId = await sendLicenseEmail({ order, licenses, to: customerEmail });
+        await markLicensesEmailed(licenses.map((license) => license.id));
+        await log({
+          ...base,
+          action: 'email.sent',
+          message: `Licensmejl skickat till ${customerEmail}`,
+          after: { to: customerEmail, resendId: emailId, licenses: licenses.length },
+        });
+      } catch (emailError) {
+        // Ett misslyckat mejl ska inte göra om hela ordern – det loggas och kan följas upp
+        await log({ ...base, action: 'email.failed', status: 'error', message: emailError.message });
+      }
+    }
 
     res.status(200).send('OK');
   } catch (error) {

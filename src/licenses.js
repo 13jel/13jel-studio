@@ -4,6 +4,8 @@ import { supabase } from './supabase.js';
 // Inga lättförväxlade tecken (0/O, 1/I)
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 
+export const LICENSE_KEY_PATTERN = /^13JEL-[A-Z0-9]{4}-[A-Z0-9]{4}-[A-Z0-9]{4}$/;
+
 /**
  * Skapar en nyckel i formatet 13JEL-XXXX-XXXX-XXXX
  */
@@ -49,4 +51,16 @@ export async function createLicensesForOrder(order) {
   const created = licenses.filter((license) => newKeys.has(license.license_key));
 
   return { licenses, created };
+}
+
+/**
+ * Markerar att licensmejlet är skickat, så att det inte skickas igen.
+ */
+export async function markLicensesEmailed(licenseIds) {
+  const { error } = await supabase
+    .from('licenses')
+    .update({ email_sent_at: new Date().toISOString() })
+    .in('id', licenseIds);
+
+  if (error) throw error;
 }
