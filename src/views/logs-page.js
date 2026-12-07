@@ -1,6 +1,6 @@
 import { layout, escapeHtml } from './layout.js';
 
-const SOURCES = ['webhook', 'batch', 'palette', 'system'];
+const SOURCES = ['webhook', 'batch', 'download', 'system'];
 const STATUSES = ['success', 'error', 'info'];
 const STATUS_LABELS = { success: 'Lyckades', error: 'Fel', info: 'Info' };
 
