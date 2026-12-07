@@ -61,30 +61,45 @@ Node.js 20+ · Express 5 · Shopify Admin GraphQL API · Supabase (Postgres + St
 ## Struktur
 
 ```
-src/
-├── server.js              Express-app, publika och skyddade routes
-├── shopify.js             GraphQL-klient, token via client credentials grant (cachas 24 h)
-├── supabase.js            Supabase-klient
-├── auth.js                Basic Auth för adminsidor
-├── logger.js              log() och getLogs()
-├── products.js            Läsa produkter, uppdatera pris/taggar/kollektion/status/palett
-├── shopify-orders.js      Metafält, taggar och leverans på ordrar
-├── licenses.js            Licensnycklar
-├── downloads.js           Signerade nedladdningslänkar
-├── email.js               Licensmejl via Resend
-├── palette.js             Färgextraktion med k-means
-├── batch/
-│   ├── actions.js         Batchåtgärder
-│   └── run.js             planBatch() och runBatch()
-├── routes/
-│   ├── webhooks.js        POST /webhooks/orders-paid
-│   ├── downloads.js       GET  /download/:key
-│   ├── batch.js           GET  /batch, POST /batch/preview, POST /batch/run
-│   └── logs.js            GET  /logs, GET /api/logs
-├── views/                 Server-renderad HTML
-└── webhooks/verify.js     HMAC-verifiering
-scripts/
-└── register-webhook.js    Registrerar ORDERS_PAID hos Shopify
+13jel-studio/
+├── docs/
+│   └── screenshots/           Skärmdumpar till README
+├── scripts/
+│   └── register-webhook.js    Registrerar ORDERS_PAID hos Shopify
+├── src/
+│   ├── batch/
+│   │   ├── actions.js         Batchåtgärder: pris, taggar, kollektion, status, palett
+│   │   └── run.js             planBatch() och runBatch()
+│   ├── routes/
+│   │   ├── batch.js           GET /batch, POST /batch/preview, POST /batch/run
+│   │   ├── downloads.js       GET /download/:key
+│   │   ├── logs.js            GET /logs, GET /api/logs, POST /logs/test
+│   │   └── webhooks.js        POST /webhooks/orders-paid
+│   ├── views/
+│   │   ├── layout.js          Gemensam adminlayout, escapeHtml() och swatches()
+│   │   ├── batch-page.js      Välj mönster och åtgärd
+│   │   ├── batch-preview-page.js   Förhandsgranskning före/efter
+│   │   ├── batch-result-page.js    Resultat efter körning
+│   │   ├── logs-page.js       Loggtabell med filter och sidnumrering
+│   │   └── download-page.js   Publik sida vid fel på nedladdningslänk
+│   ├── webhooks/
+│   │   └── verify.js          HMAC-verifiering
+│   ├── auth.js                Basic Auth för adminsidor
+│   ├── downloads.js           Signerade nedladdningslänkar och gränser
+│   ├── email.js               Licensmejl via Resend
+│   ├── licenses.js            Licensnycklar
+│   ├── logger.js              log() och getLogs()
+│   ├── palette.js             Färgextraktion med k-means
+│   ├── products.js            Läsa och uppdatera produkter
+│   ├── server.js              Express-app, publika och skyddade routes
+│   ├── shopify.js             GraphQL-klient med token via client credentials grant
+│   ├── shopify-orders.js      Metafält, taggar och leverans på ordrar
+│   └── supabase.js            Supabase-klient
+├── .env.example               Mall för miljövariabler (utan värden)
+├── .gitignore
+├── package.json
+├── package-lock.json
+└── README.md
 ```
 
 ## Datamodell (Supabase)
