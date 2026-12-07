@@ -1,0 +1,161 @@
+# 13jel Studio
+
+App för butiken [13jel](https://13jel.myshopify.com) som automatiserar digital leverans av mönster och gör det enkelt att administrera många mönster samtidigt.
+
+Del av inlämningsuppgift i e-handel, FSU25D, Medieinstitutet. Temat finns i [`13jel-theme`](https://github.com/13jel/13jel-theme), där även kravuppfyllnaden är sammanställd.
+
+**Live:** https://13jel-studio.vercel.app · [Batch](https://13jel-studio.vercel.app/batch) · [Logg](https://13jel-studio.vercel.app/logs)
+
+## Funktioner
+
+### 1. Automatisk digital leverans
+När en order betalas skickar Shopify webhooken `orders/paid`. Appen:
+
+1. verifierar HMAC-signaturen
+2. kontrollerar kundens samtycke till digital leverans (orderattribut från varukorgen)
+3. skapar en unik licensnyckel per orderrad (`13JEL-XXXX-XXXX-XXXX`)
+4. sparar licenserna med nedladdningslänkar i metafältet `custom.licenses` på ordern
+5. taggar ordern `licens-skapad`
+6. markerar ordern som levererad
+7. mejlar kunden licensnycklar och nedladdningsknappar (Resend)
+
+Flödet tål att webhooken skickas flera gånger – inga dubbletter av licenser eller mejl skapas.
+
+### 2. Säker nedladdning
+`/download/:licensnyckel` kontrollerar att licensen finns, inte är äldre än 30 dagar och inte har laddats ner mer än 5 gånger. Sedan skapas en signerad länk som gäller i 60 sekunder till filen i en privat Supabase Storage-bucket.
+
+### 3. Färgpalettmotor
+Laddar ner mönsterbilden, skalar ner den med `sharp` och grupperar pixlarna med **k-means** för att hitta de fem dominanta färgerna. Varje färg översätts till en färgfamilj (grön, beige, blå …). Resultatet sparas som metafält och används av temat till färgrutor och färgfilter.
+
+### 4. Batch-verktyg – `/batch`
+1. **Välj mönster:** tabell med bild, status, pris, taggar och palett. Filtrering och "välj alla synliga".
+2. **Välj åtgärd och hur den ska köras:**
+
+   | Åtgärd | Inställningar |
+   |---|---|
+   | Ändra pris | Licenstyp (alla/Personlig/Kommersiell/Utökad), höj/sänk i % eller kr, sätt fast pris, avrundning (slutar på 9/hela kr/ingen) |
+   | Taggar | Lägg till och/eller ta bort – styr även automatiska kollektioner |
+   | Kollektion | Lägg till i, ta bort från eller flytta till manuell kollektion |
+   | Status | Aktiv, utkast eller arkiverad |
+   | Färgpalett | Skriv över befintliga paletter eller inte |
+
+3. **Förhandsgranska:** varje mönster visas med före → efter, eller varför det hoppas över. Inget sparas förrän administratören bekräftar.
+4. **Resultat:** sammanfattning och länk till batchen i loggen.
+
+Varje åtgärd är ett objekt i `src/batch/actions.js` med `renderFields`, `parseParams`, `plan` och `execute`. `plan()` används både till förhandsgranskningen och till körningen, så det som visas är exakt det som görs.
+
+### 5. Logg – `/logs`
+Allt appen gör loggas i Supabase och visas med filter för källa och status, fritextsök, sidnumrering och före/efter-värden. Alla rader från samma batch-körning delar ett batch-ID och kan visas tillsammans.
+
+| Källa | Händelser |
+|---|---|
+| `webhook` | `webhook.orders_paid`, `webhook.rejected`, `webhook.failed`, `license.created`, `license.exists`, `order.metafield_set`, `order.tagged`, `order.fulfilled`, `order.fulfill_skipped`, `email.sent`, `email.skipped`, `email.failed` |
+| `batch` | `batch.started`, `batch.finished`, `price.updated`, `tags.updated`, `collection.updated`, `status.updated`, `palette.extracted` – samt `.skipped` och `.failed` för varje åtgärd |
+| `download` | `download.started`, `download.expired`, `download.limit_reached`, `download.not_found`, `download.failed` |
+| `system` | `system.test` |
+
+## Teknik
+
+Node.js 20+ · Express 5 · Shopify Admin GraphQL API · Supabase (Postgres + Storage) · sharp · Resend · Vercel
+
+## Struktur
+
+```
+src/
+├── server.js              Express-app, publika och skyddade routes
+├── shopify.js             GraphQL-klient, token via client credentials grant (cachas 24 h)
+├── supabase.js            Supabase-klient
+├── auth.js                Basic Auth för adminsidor
+├── logger.js              log() och getLogs()
+├── products.js            Läsa produkter, uppdatera pris/taggar/kollektion/status/palett
+├── shopify-orders.js      Metafält, taggar och leverans på ordrar
+├── licenses.js            Licensnycklar
+├── downloads.js           Signerade nedladdningslänkar
+├── email.js               Licensmejl via Resend
+├── palette.js             Färgextraktion med k-means
+├── batch/
+│   ├── actions.js         Batchåtgärder
+│   └── run.js             planBatch() och runBatch()
+├── routes/
+│   ├── webhooks.js        POST /webhooks/orders-paid
+│   ├── downloads.js       GET  /download/:key
+│   ├── batch.js           GET  /batch, POST /batch/preview, POST /batch/run
+│   └── logs.js            GET  /logs, GET /api/logs
+├── views/                 Server-renderad HTML
+└── webhooks/verify.js     HMAC-verifiering
+scripts/
+└── register-webhook.js    Registrerar ORDERS_PAID hos Shopify
+```
+
+## Datamodell (Supabase)
+
+**`logs`** – `id`, `created_at`, `source`, `action`, `status`, `target_type`, `target_id`, `target_title`, `batch_id`, `before`, `after`, `message`
+
+**`licenses`** – `id`, `created_at`, `license_key` (unik), `order_id`, `order_name`, `line_item_id`, `product_id`, `product_title`, `variant_title`, `sku`, `customer_email`, `download_count`, `last_downloaded_at`, `email_sent_at` · unik på (`order_id`, `line_item_id`)
+
+Row Level Security är aktiverat utan publika policys – bara servern når tabellerna.
+
+## Säkerhet
+
+- **Webhooks** verifieras med HMAC-SHA256 och `timingSafeEqual`
+- **Adminsidor** skyddas med Basic Auth
+- **Nedladdningar** kräver en giltig licensnyckel, och filerna ligger i en privat bucket med länkar som gäller i 60 sekunder
+- **Hemligheter** ligger bara i `.env` och Vercel, aldrig i git
+
+## Köra lokalt
+
+```bash
+git clone https://github.com/13jel/13jel-studio.git
+cd 13jel-studio
+npm install
+cp .env.example .env   # fyll i värdena
+npm run dev
+```
+> Hemliga nycklar ingår inte i repot. Appen är deployad och kan testas via länkarna ovan. För att köra lokalt behövs en egen Shopify-butik, ett eget Supabase-projekt och ett eget Resend-konto.
+
+Öppna http://localhost:3000
+
+### Miljövariabler
+
+| Variabel | Beskrivning |
+|---|---|
+| `SHOPIFY_SHOP` | Butikens handle (`13jel`) |
+| `SHOPIFY_CLIENT_ID` / `SHOPIFY_CLIENT_SECRET` | Från appen i Shopify Dev Dashboard |
+| `SHOPIFY_API_VERSION` | `2026-10` |
+| `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` | Supabase-projekt |
+| `ADMIN_USER` / `ADMIN_PASSWORD` | Inloggning till `/batch` och `/logs` |
+| `APP_URL` | Publik adress, används för webhook och nedladdningslänkar |
+| `RESEND_API_KEY` / `EMAIL_FROM` | Mejlutskick |
+| `STORAGE_BUCKET` | Bucket med mönsterfiler (`patterns`) |
+| `DOWNLOAD_DAYS` / `DOWNLOAD_LIMIT` | Giltighetstid och max antal nedladdningar |
+
+### Shopify-app (Dev Dashboard)
+
+Scopes: `read_products`, `write_products`, `read_orders`, `write_orders`, `read_merchant_managed_fulfillment_orders`, `write_merchant_managed_fulfillment_orders`
+
+Registrera webhooken efter deploy:
+
+```bash
+npm run webhooks:register
+```
+
+## Deploy
+
+Repot är kopplat till Vercel och deployas automatiskt vid push till `main`. Miljövariablerna läggs in under Settings → Environment Variables.
+
+## Vidareutveckling
+
+- Knapp i loggen för att skicka licensmejlet igen
+- Licensuppgradering (Personlig → Kommersiell) där kunden betalar mellanskillnaden
+- Schemalagd palettextraktion för nya mönster via webhook `products/create`
+- Egen domän för mejl
+
+## Skärmdumpar
+
+| Batch – välj mönster och åtgärd | Förhandsgranskning |
+|---|---|
+| ![Batch](docs/screenshots/batch.png) | ![Förhandsgranskning](docs/screenshots/forhandsgranskning.png) |
+
+| Logg | Licensmejl |
+|---|---|
+| ![Logg](docs/screenshots/logg.png) | ![Mejl](docs/screenshots/mejl.png) |
