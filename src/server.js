@@ -4,6 +4,7 @@ import { requireAdmin } from './auth.js';
 import { listProducts } from './products.js';
 import logsRouter from './routes/logs.js';
 import webhooksRouter from './routes/webhooks.js';
+import productWebhooksRouter from './routes/product-webhooks.js';
 import batchRouter from './routes/batch.js';
 import downloadsRouter from './routes/downloads.js';
 import statsRouter from './routes/stats.js';
@@ -19,6 +20,7 @@ app.get('/health', (req, res) => {
 
 // Webhooks från Shopify – skyddas med HMAC istället för lösenord
 app.use(webhooksRouter);
+app.use(productWebhooksRouter);
 
 // Nedladdningar för kunder – skyddas av licensnyckeln
 app.use(downloadsRouter);

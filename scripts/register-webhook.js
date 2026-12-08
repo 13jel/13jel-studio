@@ -1,49 +1,55 @@
 import { shopifyGraphQL } from '../src/shopify.js';
 
-const uri = `${process.env.APP_URL}/webhooks/orders-paid`;
-
 if (!process.env.APP_URL) {
   console.error('APP_URL saknas i .env');
   process.exit(1);
 }
 
+const WEBHOOKS = [
+  { topic: 'ORDERS_PAID', path: '/webhooks/orders-paid' },
+  { topic: 'PRODUCTS_CREATE', path: '/webhooks/products' },
+  { topic: 'PRODUCTS_UPDATE', path: '/webhooks/products' },
+];
+
 const existing = await shopifyGraphQL(`
   query {
-    webhookSubscriptions(first: 25) {
+    webhookSubscriptions(first: 50) {
       nodes { id topic uri }
     }
   }
 `);
 
-console.log('Befintliga webhooks:', existing.webhookSubscriptions.nodes);
+const current = existing.webhookSubscriptions.nodes;
+console.log('Befintliga webhooks:', current);
 
-const alreadyRegistered = existing.webhookSubscriptions.nodes.some(
-  (hook) => hook.topic === 'ORDERS_PAID' && hook.uri === uri
-);
+let failed = false;
 
-if (alreadyRegistered) {
-  console.log(`ORDERS_PAID är redan registrerad till ${uri}`);
-  process.exit(0);
-}
+for (const { topic, path } of WEBHOOKS) {
+  const uri = `${process.env.APP_URL}${path}`;
 
-const data = await shopifyGraphQL(
-  `mutation CreateWebhook($topic: WebhookSubscriptionTopic!, $webhookSubscription: WebhookSubscriptionInput!) {
-    webhookSubscriptionCreate(topic: $topic, webhookSubscription: $webhookSubscription) {
-      webhookSubscription { id topic uri }
-      userErrors { field message }
-    }
-  }`,
-  {
-    topic: 'ORDERS_PAID',
-    webhookSubscription: { uri, format: 'JSON' },
+  if (current.some((hook) => hook.topic === topic && hook.uri === uri)) {
+    console.log(`✓ ${topic} är redan registrerad till ${uri}`);
+    continue;
   }
-);
 
-const { webhookSubscription, userErrors } = data.webhookSubscriptionCreate;
+  const data = await shopifyGraphQL(
+    `mutation CreateWebhook($topic: WebhookSubscriptionTopic!, $webhookSubscription: WebhookSubscriptionInput!) {
+      webhookSubscriptionCreate(topic: $topic, webhookSubscription: $webhookSubscription) {
+        webhookSubscription { id topic uri }
+        userErrors { field message }
+      }
+    }`,
+    { topic, webhookSubscription: { uri, format: 'JSON' } }
+  );
 
-if (userErrors.length) {
-  console.error('Kunde inte registrera webhook:', userErrors);
-  process.exit(1);
+  const { webhookSubscription, userErrors } = data.webhookSubscriptionCreate;
+
+  if (userErrors.length) {
+    console.error(`✗ ${topic}:`, userErrors);
+    failed = true;
+  } else {
+    console.log(`+ ${topic} registrerad:`, webhookSubscription.uri);
+  }
 }
 
-console.log('Registrerad:', webhookSubscription);
+process.exit(failed ? 1 : 0);
