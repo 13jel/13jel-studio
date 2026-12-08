@@ -35,6 +35,39 @@ function renderJson(label, value) {
   return `<strong>${label}</strong><pre>${escapeHtml(JSON.stringify(value, null, 2))}</pre>`;
 }
 
+/**
+ * Order-id från target_id, oavsett om det är ett GID
+ * (gid://shopify/Order/123) eller bara siffror.
+ */
+function orderIdFrom(entry) {
+  if (entry.target_type !== 'order' || !entry.target_id) return null;
+  const id = String(entry.target_id).split('/').pop();
+  return /^\d+$/.test(id) ? id : null;
+}
+
+function renderActions(entry) {
+  const orderId = orderIdFrom(entry);
+  if (!orderId) return '';
+
+  const buttons = [];
+
+  if (entry.action.startsWith('email.')) {
+    buttons.push(`
+      <form method="post" action="/orders/${orderId}/resend-email">
+        <button type="submit" class="button-secondary">Skicka mejlet igen</button>
+      </form>`);
+  }
+
+  if (entry.action === 'download.limit_reached') {
+    buttons.push(`
+      <form method="post" action="/orders/${orderId}/reset-downloads">
+        <button type="submit" class="button-secondary">Återställ nedladdningar</button>
+      </form>`);
+  }
+
+  return buttons.length ? `<div style="display: grid; gap: 0.4rem; margin-top: 0.4rem;">${buttons.join('')}</div>` : '';
+}
+
 function renderRow(entry) {
   const target = entry.target_title || entry.target_type
     ? `${escapeHtml(entry.target_title ?? '')}
@@ -57,7 +90,7 @@ function renderRow(entry) {
       <td><span class="badge badge-${escapeHtml(entry.status)}">${STATUS_LABELS[entry.status] ?? escapeHtml(entry.status)}</span></td>
       <td>${target}</td>
       <td>${escapeHtml(entry.message ?? '')}${batch}</td>
-      <td>${details}</td>
+      <td>${details}${renderActions(entry)}</td>
     </tr>`;
 }
 
@@ -89,7 +122,7 @@ export function renderLogsPage({ logs, count, page, pages, filters }) {
 
   const body = `
     <h1>Loggar</h1>
-    <p class="muted">Allt som 13jel Studio gör – webhooks, batch-körningar och palettextraktion. ${count} rader totalt.</p>
+    <p class="muted">Allt som 13jel Studio gör – webhooks, batch-körningar, nedladdningar och manuella åtgärder. ${count} rader totalt.</p>
 
     <form class="toolbar" method="get" action="/logs">
       <label>Källa
