@@ -237,14 +237,10 @@ Repot är kopplat till Vercel och deployas automatiskt vid push till `main`. Mil
 |---|---|
 | ![Statistik](docs/screenshots/statistik.png) | ![Logg](docs/screenshots/logg.png) |
 
-| Licensmejl | Skicka mejl igen |
+| Licensmejl | Recensionsförfrågan |
 |---|---|
-| ![Mejl](docs/screenshots/mejl.png) | ![Skicka](docs/screenshots/skicka.png) |
+| ![Licensmejl](docs/screenshots/mejl.png) | ![Recensionsförfrågan](docs/screenshots/recensera.png) |
 
 | Recensionsformulär | Granskning av recensioner |
 |---|---|
 | ![Recensionsformulär](docs/screenshots/recensionsformular.png) | ![Granskning](docs/screenshots/recensioner-admin.png) |
-
-| Recensionsmejl | |
-|---|---|
-| ![Recensionsmejl](docs/screenshots/recensera.png) |  |
