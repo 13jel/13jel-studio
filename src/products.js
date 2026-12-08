@@ -11,11 +11,13 @@ const PRODUCT_FIELDS = `
     maxVariantPrice { amount currencyCode }
   }
   featuredMedia {
+    id
     preview { image { url(transform: { maxWidth: 400 }) } }
   }
   palette: metafield(namespace: "custom", key: "palette") { value }
   dominant: metafield(namespace: "custom", key: "dominant_color") { value }
   families: metafield(namespace: "custom", key: "color_families") { value }
+  paletteSource: metafield(namespace: "custom", key: "palette_source") { value }
   variants(first: 10) {
     nodes { id title sku price }
   }
@@ -41,12 +43,14 @@ function normalize(node) {
     status: node.status,
     tags: node.tags,
     imageUrl: node.featuredMedia?.preview?.image?.url ?? null,
+    mediaId: node.featuredMedia?.id ?? null,
     priceMin: Number(node.priceRangeV2.minVariantPrice.amount),
     priceMax: Number(node.priceRangeV2.maxVariantPrice.amount),
     currency: node.priceRangeV2.minVariantPrice.currencyCode,
     palette: parseList(node.palette),
     dominant: node.dominant?.value ?? null,
     families: parseList(node.families),
+    paletteSource: node.paletteSource?.value ?? null,
     variants: node.variants.nodes,
     collections: node.collections.nodes,
   };
@@ -86,6 +90,20 @@ export async function listProducts() {
 }
 
 /**
+ * Hämtar ett enskilt mönster. Returnerar null om det inte finns.
+ */
+export async function getProduct(productId) {
+  const data = await shopifyGraphQL(
+    `query Product($id: ID!) {
+      product(id: $id) { ${PRODUCT_FIELDS} }
+    }`,
+    { id: productId }
+  );
+
+  return data.product ? normalize(data.product) : null;
+}
+
+/**
  * Manuella kollektioner – bara dessa kan man lägga till/ta bort produkter i.
  */
 export async function listManualCollections() {
@@ -101,7 +119,46 @@ export async function listManualCollections() {
 
 /* ---------- Palett ---------- */
 
-export async function setProductPalette(productId, { colors, dominant, families }) {
+/**
+ * Sparar palett, dominant färg och färgfamiljer som metafält.
+ * sourceId = media-id för bilden paletten räknades fram från,
+ * så att samma bild inte räknas om i onödan.
+ */
+export async function setProductPalette(productId, { colors, dominant, families }, sourceId = null) {
+  const metafields = [
+    {
+      ownerId: productId,
+      namespace: 'custom',
+      key: 'palette',
+      type: 'list.color',
+      value: JSON.stringify(colors.map((c) => c.hex)),
+    },
+    {
+      ownerId: productId,
+      namespace: 'custom',
+      key: 'dominant_color',
+      type: 'color',
+      value: dominant,
+    },
+    {
+      ownerId: productId,
+      namespace: 'custom',
+      key: 'color_families',
+      type: 'list.single_line_text_field',
+      value: JSON.stringify(families),
+    },
+  ];
+
+  if (sourceId) {
+    metafields.push({
+      ownerId: productId,
+      namespace: 'custom',
+      key: 'palette_source',
+      type: 'single_line_text_field',
+      value: sourceId,
+    });
+  }
+
   const data = await shopifyGraphQL(
     `mutation SetPalette($metafields: [MetafieldsSetInput!]!) {
       metafieldsSet(metafields: $metafields) {
@@ -109,31 +166,7 @@ export async function setProductPalette(productId, { colors, dominant, families 
         userErrors { field message }
       }
     }`,
-    {
-      metafields: [
-        {
-          ownerId: productId,
-          namespace: 'custom',
-          key: 'palette',
-          type: 'list.color',
-          value: JSON.stringify(colors.map((c) => c.hex)),
-        },
-        {
-          ownerId: productId,
-          namespace: 'custom',
-          key: 'dominant_color',
-          type: 'color',
-          value: dominant,
-        },
-        {
-          ownerId: productId,
-          namespace: 'custom',
-          key: 'color_families',
-          type: 'list.single_line_text_field',
-          value: JSON.stringify(families),
-        },
-      ],
-    }
+    { metafields }
   );
 
   assertNoUserErrors(data.metafieldsSet.userErrors, 'Kunde inte spara palett');

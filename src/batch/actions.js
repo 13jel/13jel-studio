@@ -399,8 +399,8 @@ export const actions = [
 
     async execute(product) {
       const result = await extractPalette(product.imageUrl);
-      await setProductPalette(product.id, result);
-
+      await setProductPalette(product.id, result, product.mediaId);
+      
       return {
         after: {
           palette: result.colors.map((c) => c.hex),
