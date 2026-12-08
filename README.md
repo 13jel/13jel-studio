@@ -4,7 +4,7 @@ App för butiken [13jel](https://13jel.myshopify.com) som automatiserar digital 
 
 Del av inlämningsuppgift i e-handel, FSU25D, Medieinstitutet. Temat finns i [`13jel-theme`](https://github.com/13jel/13jel-theme), där även kravuppfyllnaden är sammanställd.
 
-**Live:** https://13jel-studio.vercel.app · [Batch](https://13jel-studio.vercel.app/batch) · [Logg](https://13jel-studio.vercel.app/logs)
+**Live:** https://13jel-studio.vercel.app · [Batch](https://13jel-studio.vercel.app/batch) · [Statistik](https://13jel-studio.vercel.app/stats) · [Logg](https://13jel-studio.vercel.app/logs)
 
 ## Funktioner
 
@@ -25,7 +25,7 @@ Flödet tål att webhooken skickas flera gånger – inga dubbletter av licenser
 `/download/:licensnyckel` kontrollerar att licensen finns, inte är äldre än 30 dagar och inte har laddats ner mer än 5 gånger. Sedan skapas en signerad länk som gäller i 60 sekunder till filen i en privat Supabase Storage-bucket.
 
 ### 3. Färgpalettmotor
-Laddar ner mönsterbilden, skalar ner den med `sharp` och grupperar pixlarna med **k-means** för att hitta de fem dominanta färgerna. Varje färg översätts till en färgfamilj (grön, beige, blå …). Resultatet sparas som metafält och används av temat till färgrutor och färgfilter.
+Laddar ner mönsterbilden, skalar ner den med `sharp` och grupperar pixlarna med **k-means** för att hitta de fem dominanta färgerna. Varje färg översätts till en färgfamilj (grön, beige, blå …). Resultatet sparas som metafält och används av temat till färgrutor, färgfilter, sök på färgkod och liknande mönster.
 
 ### 4. Batch-verktyg – `/batch`
 1. **Välj mönster:** tabell med bild, status, pris, taggar och palett. Filtrering och "välj alla synliga".
@@ -52,10 +52,18 @@ Allt appen gör loggas i Supabase och visas med filter för källa och status, f
 | `webhook` | `webhook.orders_paid`, `webhook.rejected`, `webhook.failed`, `license.created`, `license.exists`, `order.metafield_set`, `order.tagged`, `order.fulfilled`, `order.fulfill_skipped`, `email.sent`, `email.skipped`, `email.failed` |
 | `batch` | `batch.started`, `batch.finished`, `price.updated`, `tags.updated`, `collection.updated`, `status.updated`, `palette.extracted` – samt `.skipped` och `.failed` för varje åtgärd |
 | `download` | `download.started`, `download.expired`, `download.limit_reached`, `download.not_found`, `download.failed` |
-| `system` | `system.test` |
+| `system` | `email.resent`, `email.resend_failed`, `download.reset`, `download.reset_failed`, `system.test` |
 
 ### 6. Statistik – `/stats`
-Nyckeltal (ordrar, intäkt, licenser, nedladdningar, andel nedladdade), licenser per typ med intäkt, mest sålda och mest nedladdade mönster, licenser som inte laddats ner efter 2 dagar och de senaste felen. Data hämtas från både Shopify (ordrar) och Supabase (licenser och logg). Period: 7, 30, 90 dagar eller allt.
+Nyckeltal (ordrar, intäkt, licenser, nedladdningar, andel nedladdade), licenser per typ med intäkt, mest sålda och mest nedladdade mönster, licenser som inte laddats ner efter 2 dagar och de senaste felen. Data hämtas från både Shopify (ordrar) och Supabase (licenser och logg). Period: 7, 30, 90 dagar eller allt. Licenser som inte laddats ner har en knapp för att skicka licensmejlet igen.
+
+### 7. Manuella åtgärder per order
+Från loggen och statistiken kan administratören:
+
+- **skicka licensmejlet igen** – vid `email.`-händelser och licenser som inte laddats ner
+- **återställa nedladdningsräknaren** – vid `download.limit_reached`, när kunden behöver ladda ner igen
+
+Båda loggas med källan `system` och före- och eftervärden.
 
 ## Teknik
 
@@ -77,6 +85,7 @@ Node.js 20+ · Express 5 · Shopify Admin GraphQL API · Supabase (Postgres + St
 │   │   ├── batch.js              GET /batch, POST /batch/preview, POST /batch/run
 │   │   ├── downloads.js          GET /download/:key
 │   │   ├── logs.js               GET /logs, GET /api/logs, POST /logs/test
+│   │   ├── orders.js             POST /orders/:id/resend-email, POST /orders/:id/reset-downloads
 │   │   ├── stats.js              GET /stats
 │   │   └── webhooks.js           POST /webhooks/orders-paid
 │   ├── views/
@@ -84,7 +93,7 @@ Node.js 20+ · Express 5 · Shopify Admin GraphQL API · Supabase (Postgres + St
 │   │   ├── batch-page.js         Välj mönster och åtgärd
 │   │   ├── batch-preview-page.js Förhandsgranskning före/efter
 │   │   ├── batch-result-page.js  Resultat efter körning
-│   │   ├── logs-page.js          Loggtabell med filter och sidnumrering
+│   │   ├── logs-page.js          Loggtabell med filter, sidnumrering och åtgärdsknappar
 │   │   ├── stats-page.js         Nyckeltal, stapeldiagram och att följa upp
 │   │   └── download-page.js      Publik sida vid fel på nedladdningslänk
 │   ├── webhooks/
@@ -125,6 +134,8 @@ Row Level Security är aktiverat utan publika policys – bara servern når tabe
 
 ## Köra lokalt
 
+> Hemliga nycklar ingår inte i repot. Appen är deployad och kan testas via länkarna ovan. För att köra lokalt behövs en egen Shopify-butik, ett eget Supabase-projekt och ett eget Resend-konto.
+
 ```bash
 git clone https://github.com/13jel/13jel-studio.git
 cd 13jel-studio
@@ -132,7 +143,6 @@ npm install
 cp .env.example .env   # fyll i värdena
 npm run dev
 ```
-> Hemliga nycklar ingår inte i repot. Appen är deployad och kan testas via länkarna ovan. För att köra lokalt behövs en egen Shopify-butik, ett eget Supabase-projekt och ett eget Resend-konto.
 
 Öppna http://localhost:3000
 
@@ -144,7 +154,7 @@ npm run dev
 | `SHOPIFY_CLIENT_ID` / `SHOPIFY_CLIENT_SECRET` | Från appen i Shopify Dev Dashboard |
 | `SHOPIFY_API_VERSION` | `2026-10` |
 | `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` | Supabase-projekt |
-| `ADMIN_USER` / `ADMIN_PASSWORD` | Inloggning till `/batch` och `/logs` |
+| `ADMIN_USER` / `ADMIN_PASSWORD` | Inloggning till adminsidorna (`/batch`, `/stats`, `/logs`) |
 | `APP_URL` | Publik adress, används för webhook och nedladdningslänkar |
 | `RESEND_API_KEY` / `EMAIL_FROM` | Mejlutskick |
 | `STORAGE_BUCKET` | Bucket med mönsterfiler (`patterns`) |
@@ -166,9 +176,9 @@ Repot är kopplat till Vercel och deployas automatiskt vid push till `main`. Mil
 
 ## Vidareutveckling
 
-- Knapp i loggen för att skicka licensmejlet igen
 - Licensuppgradering (Personlig → Kommersiell) där kunden betalar mellanskillnaden
-- Schemalagd palettextraktion för nya mönster via webhook `products/create`
+- Automatisk palettextraktion för nya mönster via webhook `products/create`
+- Licensnycklar och nedladdningar på kundens konto
 - Egen domän för mejl
 
 ## Skärmdumpar
@@ -177,6 +187,10 @@ Repot är kopplat till Vercel och deployas automatiskt vid push till `main`. Mil
 |---|---|
 | ![Batch](docs/screenshots/batch.png) | ![Förhandsgranskning](docs/screenshots/forhandsgranskning.png) |
 
-| Logg | Licensmejl |
+| Statistik | Logg |
 |---|---|
-| ![Logg](docs/screenshots/logg.png) | ![Mejl](docs/screenshots/mejl.png) |
+| ![Statistik](docs/screenshots/statistik.png) | ![Logg](docs/screenshots/logg.png) |
+
+| Licensmejl | Skicka mejl igen |
+|---|---|
+| ![Mejl](docs/screenshots/mejl.png) | ![Skicka](docs/screenshots/skicka.png)|
