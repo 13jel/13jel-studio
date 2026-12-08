@@ -9,6 +9,8 @@ import batchRouter from './routes/batch.js';
 import downloadsRouter from './routes/downloads.js';
 import statsRouter from './routes/stats.js';
 import ordersRouter from './routes/orders.js';
+import reviewsPublicRouter from './routes/reviews-public.js';
+import reviewsAdminRouter from './routes/reviews-admin.js';
 
 const app = express();
 
@@ -22,8 +24,10 @@ app.get('/health', (req, res) => {
 app.use(webhooksRouter);
 app.use(productWebhooksRouter);
 
-// Nedladdningar för kunder – skyddas av licensnyckeln
+// Nedladdningar och recensioner för kunder – skyddas av licensnyckeln
+// Cron – skyddas av CRON_SECRET
 app.use(downloadsRouter);
+app.use(reviewsPublicRouter);
 
 // ---------- Allt nedanför kräver inloggning ----------
 
@@ -35,6 +39,7 @@ app.get('/', (req, res) => res.redirect('/batch'));
 
 app.use(batchRouter);
 app.use(statsRouter);
+app.use(reviewsAdminRouter);
 app.use(ordersRouter);
 app.use(logsRouter);
 

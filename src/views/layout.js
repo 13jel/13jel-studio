@@ -153,6 +153,7 @@ export function layout({ title, active = '', body }) {
     <nav>
       ${navLink('/batch', 'Batch', 'batch')}
       ${navLink('/stats', 'Statistik', 'stats')}
+      ${navLink('/reviews', 'Recensioner', 'reviews')}
       ${navLink('/logs', 'Loggar', 'logs')}
     </nav>
   </header>
