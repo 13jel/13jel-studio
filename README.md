@@ -54,6 +54,9 @@ Allt appen gör loggas i Supabase och visas med filter för källa och status, f
 | `download` | `download.started`, `download.expired`, `download.limit_reached`, `download.not_found`, `download.failed` |
 | `system` | `system.test` |
 
+### 6. Statistik – `/stats`
+Nyckeltal (ordrar, intäkt, licenser, nedladdningar, andel nedladdade), licenser per typ med intäkt, mest sålda och mest nedladdade mönster, licenser som inte laddats ner efter 2 dagar och de senaste felen. Data hämtas från både Shopify (ordrar) och Supabase (licenser och logg). Period: 7, 30, 90 dagar eller allt.
+
 ## Teknik
 
 Node.js 20+ · Express 5 · Shopify Admin GraphQL API · Supabase (Postgres + Storage) · sharp · Resend · Vercel
@@ -63,39 +66,42 @@ Node.js 20+ · Express 5 · Shopify Admin GraphQL API · Supabase (Postgres + St
 ```
 13jel-studio/
 ├── docs/
-│   └── screenshots/           Skärmdumpar till README
+│   └── screenshots/              Skärmdumpar till README
 ├── scripts/
-│   └── register-webhook.js    Registrerar ORDERS_PAID hos Shopify
+│   └── register-webhook.js       Registrerar ORDERS_PAID hos Shopify
 ├── src/
 │   ├── batch/
-│   │   ├── actions.js         Batchåtgärder: pris, taggar, kollektion, status, palett
-│   │   └── run.js             planBatch() och runBatch()
+│   │   ├── actions.js            Batchåtgärder: pris, taggar, kollektion, status, palett
+│   │   └── run.js                planBatch() och runBatch()
 │   ├── routes/
-│   │   ├── batch.js           GET /batch, POST /batch/preview, POST /batch/run
-│   │   ├── downloads.js       GET /download/:key
-│   │   ├── logs.js            GET /logs, GET /api/logs, POST /logs/test
-│   │   └── webhooks.js        POST /webhooks/orders-paid
+│   │   ├── batch.js              GET /batch, POST /batch/preview, POST /batch/run
+│   │   ├── downloads.js          GET /download/:key
+│   │   ├── logs.js               GET /logs, GET /api/logs, POST /logs/test
+│   │   ├── stats.js              GET /stats
+│   │   └── webhooks.js           POST /webhooks/orders-paid
 │   ├── views/
-│   │   ├── layout.js          Gemensam adminlayout, escapeHtml() och swatches()
-│   │   ├── batch-page.js      Välj mönster och åtgärd
-│   │   ├── batch-preview-page.js   Förhandsgranskning före/efter
-│   │   ├── batch-result-page.js    Resultat efter körning
-│   │   ├── logs-page.js       Loggtabell med filter och sidnumrering
-│   │   └── download-page.js   Publik sida vid fel på nedladdningslänk
+│   │   ├── layout.js             Gemensam adminlayout, escapeHtml() och swatches()
+│   │   ├── batch-page.js         Välj mönster och åtgärd
+│   │   ├── batch-preview-page.js Förhandsgranskning före/efter
+│   │   ├── batch-result-page.js  Resultat efter körning
+│   │   ├── logs-page.js          Loggtabell med filter och sidnumrering
+│   │   ├── stats-page.js         Nyckeltal, stapeldiagram och att följa upp
+│   │   └── download-page.js      Publik sida vid fel på nedladdningslänk
 │   ├── webhooks/
-│   │   └── verify.js          HMAC-verifiering
-│   ├── auth.js                Basic Auth för adminsidor
-│   ├── downloads.js           Signerade nedladdningslänkar och gränser
-│   ├── email.js               Licensmejl via Resend
-│   ├── licenses.js            Licensnycklar
-│   ├── logger.js              log() och getLogs()
-│   ├── palette.js             Färgextraktion med k-means
-│   ├── products.js            Läsa och uppdatera produkter
-│   ├── server.js              Express-app, publika och skyddade routes
-│   ├── shopify.js             GraphQL-klient med token via client credentials grant
-│   ├── shopify-orders.js      Metafält, taggar och leverans på ordrar
-│   └── supabase.js            Supabase-klient
-├── .env.example               Mall för miljövariabler (utan värden)
+│   │   └── verify.js             HMAC-verifiering
+│   ├── auth.js                   Basic Auth för adminsidor
+│   ├── downloads.js              Signerade nedladdningslänkar och gränser
+│   ├── email.js                  Licensmejl via Resend
+│   ├── licenses.js               Licensnycklar
+│   ├── logger.js                 log() och getLogs()
+│   ├── palette.js                Färgextraktion med k-means
+│   ├── products.js               Läsa och uppdatera produkter
+│   ├── server.js                 Express-app, publika och skyddade routes
+│   ├── shopify.js                GraphQL-klient med token via client credentials grant
+│   ├── shopify-orders.js         Metafält, taggar och leverans på ordrar
+│   ├── stats.js                  Statistik från Shopify-ordrar, licenser och logg
+│   └── supabase.js               Supabase-klient
+├── .env.example                  Mall för miljövariabler (utan värden)
 ├── .gitignore
 ├── package.json
 ├── package-lock.json
