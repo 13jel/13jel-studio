@@ -27,6 +27,8 @@ Flödet tål att webhooken skickas flera gånger – inga dubbletter av licenser
 ### 3. Färgpalettmotor
 Laddar ner mönsterbilden, skalar ner den med `sharp` och grupperar pixlarna med **k-means** för att hitta de fem dominanta färgerna. Varje färg översätts till en färgfamilj (grön, beige, blå …). Resultatet sparas som metafält och används av temat till färgrutor, färgfilter, sök på färgkod och liknande mönster.
 
+Paletten räknas fram **automatiskt** när ett mönster skapas eller får ny bild (webhooks `products/create` och `products/update`). Bildens media-id sparas i `custom.palette_source`, så samma bild räknas aldrig om – varken när bara pris eller titel ändras, eller när appens egen metafältsändring utlöser en ny `products/update`. Batch-verktyget kan fortfarande köras manuellt, t.ex. för att räkna om alla paletter.
+
 ### 4. Batch-verktyg – `/batch`
 1. **Välj mönster:** tabell med bild, status, pris, taggar och palett. Filtrering och "välj alla synliga".
 2. **Välj åtgärd och hur den ska köras:**
@@ -49,7 +51,7 @@ Allt appen gör loggas i Supabase och visas med filter för källa och status, f
 
 | Källa | Händelser |
 |---|---|
-| `webhook` | `webhook.orders_paid`, `webhook.rejected`, `webhook.failed`, `license.created`, `license.exists`, `order.metafield_set`, `order.tagged`, `order.fulfilled`, `order.fulfill_skipped`, `email.sent`, `email.skipped`, `email.failed` |
+| `webhook` | `webhook.orders_paid`, `webhook.rejected`, `webhook.failed`, `license.created`, `license.exists`, `order.metafield_set`, `order.tagged`, `order.fulfilled`, `order.fulfill_skipped`, `email.sent`, `email.skipped`, `email.failed`, `palette.auto_extracted`, `palette.auto_skipped`, `palette.auto_failed` |
 | `batch` | `batch.started`, `batch.finished`, `price.updated`, `tags.updated`, `collection.updated`, `status.updated`, `palette.extracted` – samt `.skipped` och `.failed` för varje åtgärd |
 | `download` | `download.started`, `download.expired`, `download.limit_reached`, `download.not_found`, `download.failed` |
 | `system` | `email.resent`, `email.resend_failed`, `download.reset`, `download.reset_failed`, `system.test` |
@@ -76,7 +78,7 @@ Node.js 20+ · Express 5 · Shopify Admin GraphQL API · Supabase (Postgres + St
 ├── docs/
 │   └── screenshots/              Skärmdumpar till README
 ├── scripts/
-│   └── register-webhook.js       Registrerar ORDERS_PAID hos Shopify
+│   └── register-webhook.js       Registrerar ORDERS_PAID, PRODUCTS_CREATE och PRODUCTS_UPDATE
 ├── src/
 │   ├── batch/
 │   │   ├── actions.js            Batchåtgärder: pris, taggar, kollektion, status, palett
@@ -86,6 +88,7 @@ Node.js 20+ · Express 5 · Shopify Admin GraphQL API · Supabase (Postgres + St
 │   │   ├── downloads.js          GET /download/:key
 │   │   ├── logs.js               GET /logs, GET /api/logs, POST /logs/test
 │   │   ├── orders.js             POST /orders/:id/resend-email, POST /orders/:id/reset-downloads
+│   │   ├── product-webhooks.js   POST /webhooks/products (automatisk palett)
 │   │   ├── stats.js              GET /stats
 │   │   └── webhooks.js           POST /webhooks/orders-paid
 │   ├── views/
@@ -104,7 +107,7 @@ Node.js 20+ · Express 5 · Shopify Admin GraphQL API · Supabase (Postgres + St
 │   ├── licenses.js               Licensnycklar
 │   ├── logger.js                 log() och getLogs()
 │   ├── palette.js                Färgextraktion med k-means
-│   ├── products.js               Läsa och uppdatera produkter
+│   ├── products.js               Läsa och uppdatera produkter, kollektioner och paletter
 │   ├── server.js                 Express-app, publika och skyddade routes
 │   ├── shopify.js                GraphQL-klient med token via client credentials grant
 │   ├── shopify-orders.js         Metafält, taggar och leverans på ordrar
@@ -117,13 +120,25 @@ Node.js 20+ · Express 5 · Shopify Admin GraphQL API · Supabase (Postgres + St
 └── README.md
 ```
 
-## Datamodell (Supabase)
+## Datamodell
+
+### Supabase
 
 **`logs`** – `id`, `created_at`, `source`, `action`, `status`, `target_type`, `target_id`, `target_title`, `batch_id`, `before`, `after`, `message`
 
 **`licenses`** – `id`, `created_at`, `license_key` (unik), `order_id`, `order_name`, `line_item_id`, `product_id`, `product_title`, `variant_title`, `sku`, `customer_email`, `download_count`, `last_downloaded_at`, `email_sent_at` · unik på (`order_id`, `line_item_id`)
 
 Row Level Security är aktiverat utan publika policys – bara servern når tabellerna.
+
+### Shopify-metafält som appen skriver
+
+| Metafält | Typ | Innehåll |
+|---|---|---|
+| `product.custom.palette` | Lista med färger | De fem dominanta färgerna |
+| `product.custom.dominant_color` | Färg | Den mest dominanta färgen |
+| `product.custom.color_families` | Lista med text | Färgfamiljer med minst 12 % andel |
+| `product.custom.palette_source` | Text | Media-id för bilden paletten räknades fram från |
+| `order.custom.licenses` | JSON | Licensnycklar och nedladdningslänkar |
 
 ## Säkerhet
 
@@ -155,7 +170,7 @@ npm run dev
 | `SHOPIFY_API_VERSION` | `2026-10` |
 | `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` | Supabase-projekt |
 | `ADMIN_USER` / `ADMIN_PASSWORD` | Inloggning till adminsidorna (`/batch`, `/stats`, `/logs`) |
-| `APP_URL` | Publik adress, används för webhook och nedladdningslänkar |
+| `APP_URL` | Publik adress, används för webhooks och nedladdningslänkar |
 | `RESEND_API_KEY` / `EMAIL_FROM` | Mejlutskick |
 | `STORAGE_BUCKET` | Bucket med mönsterfiler (`patterns`) |
 | `DOWNLOAD_DAYS` / `DOWNLOAD_LIMIT` | Giltighetstid och max antal nedladdningar |
@@ -164,11 +179,19 @@ npm run dev
 
 Scopes: `read_products`, `write_products`, `read_orders`, `write_orders`, `read_merchant_managed_fulfillment_orders`, `write_merchant_managed_fulfillment_orders`
 
-Registrera webhooken efter deploy:
+Registrera webhookarna efter deploy:
 
 ```bash
 npm run webhooks:register
 ```
+
+| Topic | Adress |
+|---|---|
+| `ORDERS_PAID` | `/webhooks/orders-paid` |
+| `PRODUCTS_CREATE` | `/webhooks/products` |
+| `PRODUCTS_UPDATE` | `/webhooks/products` |
+
+Skriptet hoppar över webhooks som redan är registrerade och kan köras flera gånger.
 
 ## Deploy
 
@@ -177,8 +200,8 @@ Repot är kopplat till Vercel och deployas automatiskt vid push till `main`. Mil
 ## Vidareutveckling
 
 - Licensuppgradering (Personlig → Kommersiell) där kunden betalar mellanskillnaden
-- Automatisk palettextraktion för nya mönster via webhook `products/create`
 - Licensnycklar och nedladdningar på kundens konto
+- Recensioner – förfrågan via mejl efter nedladdning
 - Egen domän för mejl
 
 ## Skärmdumpar
@@ -193,4 +216,4 @@ Repot är kopplat till Vercel och deployas automatiskt vid push till `main`. Mil
 
 | Licensmejl | Skicka mejl igen |
 |---|---|
-| ![Mejl](docs/screenshots/mejl.png) | ![Skicka](docs/screenshots/skicka.png)|
+| ![Mejl](docs/screenshots/mejl.png) | ![Skicka](docs/screenshots/skicka.png) |
