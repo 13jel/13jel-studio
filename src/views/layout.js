@@ -152,6 +152,7 @@ export function layout({ title, active = '', body }) {
     <strong>13jel Studio</strong>
     <nav>
       ${navLink('/batch', 'Batch', 'batch')}
+      ${navLink('/stats', 'Statistik', 'stats')}
       ${navLink('/logs', 'Loggar', 'logs')}
     </nav>
   </header>
