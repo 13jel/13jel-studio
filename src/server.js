@@ -7,6 +7,7 @@ import webhooksRouter from './routes/webhooks.js';
 import batchRouter from './routes/batch.js';
 import downloadsRouter from './routes/downloads.js';
 import statsRouter from './routes/stats.js';
+import ordersRouter from './routes/orders.js';
 
 const app = express();
 
@@ -32,6 +33,7 @@ app.get('/', (req, res) => res.redirect('/batch'));
 
 app.use(batchRouter);
 app.use(statsRouter);
+app.use(ordersRouter);
 app.use(logsRouter);
 
 // Alla mönster som JSON
