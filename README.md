@@ -4,7 +4,7 @@ App för butiken [13jel](https://13jel.myshopify.com) som automatiserar digital 
 
 Del av inlämningsuppgift i e-handel, FSU25D, Medieinstitutet. Temat finns i [`13jel-theme`](https://github.com/13jel/13jel-theme), där även kravuppfyllnaden är sammanställd.
 
-**Live:** https://13jel-studio.vercel.app · [Batch](https://13jel-studio.vercel.app/batch) · [Statistik](https://13jel-studio.vercel.app/stats) · [Logg](https://13jel-studio.vercel.app/logs)
+**Live:** https://13jel-studio.vercel.app · [Batch](https://13jel-studio.vercel.app/batch) · [Statistik](https://13jel-studio.vercel.app/stats) · [Recensioner](https://13jel-studio.vercel.app/reviews) · [Logg](https://13jel-studio.vercel.app/logs)
 
 ## Funktioner
 
@@ -54,6 +54,7 @@ Allt appen gör loggas i Supabase och visas med filter för källa och status, f
 | `webhook` | `webhook.orders_paid`, `webhook.rejected`, `webhook.failed`, `license.created`, `license.exists`, `order.metafield_set`, `order.tagged`, `order.fulfilled`, `order.fulfill_skipped`, `email.sent`, `email.skipped`, `email.failed`, `palette.auto_extracted`, `palette.auto_skipped`, `palette.auto_failed` |
 | `batch` | `batch.started`, `batch.finished`, `price.updated`, `tags.updated`, `collection.updated`, `status.updated`, `palette.extracted` – samt `.skipped` och `.failed` för varje åtgärd |
 | `download` | `download.started`, `download.expired`, `download.limit_reached`, `download.not_found`, `download.failed` |
+| `review` | `review.requested`, `review.request_failed`, `review.requests_run`, `review.submitted`, `review.approved`, `review.rejected`, `product.reviews_synced` |
 | `system` | `email.resent`, `email.resend_failed`, `download.reset`, `download.reset_failed`, `system.test` |
 
 ### 6. Statistik – `/stats`
@@ -67,9 +68,15 @@ Från loggen och statistiken kan administratören:
 
 Båda loggas med källan `system` och före- och eftervärden.
 
+### 8. Recensioner – `/reviews`
+1. **Förfrågan:** varje morgon (Vercel Cron) får kunder som laddat ner ett mönster för minst 3 dagar sedan ett mejl med en länk per mönster. Förfrågningar kan också skickas manuellt, med möjlighet att hoppa över väntetiden vid test.
+2. **Recension:** länken `/review/:licensnyckel` innehåller licensnyckeln, så bara köpare kan recensera – en gång per licens. Kunden anger stjärnor, rubrik, text och namn.
+3. **Granskning:** recensionerna hamnar under *Väntar* i `/reviews` och publiceras först när administratören godkänner dem.
+4. **Synk:** vid godkännande eller avvisning räknar appen om snittbetyget och skriver `reviews.rating`, `reviews.rating_count` och `custom.reviews` på produkten. Temat visar stjärnor, recensioner och strukturerad data för Google.
+
 ## Teknik
 
-Node.js 20+ · Express 5 · Shopify Admin GraphQL API · Supabase (Postgres + Storage) · sharp · Resend · Vercel
+Node.js 20+ · Express 5 · Shopify Admin GraphQL API · Supabase (Postgres + Storage) · sharp · Resend · Vercel (inkl. Cron)
 
 ## Struktur
 
@@ -89,6 +96,8 @@ Node.js 20+ · Express 5 · Shopify Admin GraphQL API · Supabase (Postgres + St
 │   │   ├── logs.js               GET /logs, GET /api/logs, POST /logs/test
 │   │   ├── orders.js             POST /orders/:id/resend-email, POST /orders/:id/reset-downloads
 │   │   ├── product-webhooks.js   POST /webhooks/products (automatisk palett)
+│   │   ├── reviews-admin.js      GET /reviews, godkänn, avvisa, skicka förfrågningar
+│   │   ├── reviews-public.js     GET/POST /review/:key, GET /cron/review-requests
 │   │   ├── stats.js              GET /stats
 │   │   └── webhooks.js           POST /webhooks/orders-paid
 │   ├── views/
@@ -98,16 +107,19 @@ Node.js 20+ · Express 5 · Shopify Admin GraphQL API · Supabase (Postgres + St
 │   │   ├── batch-result-page.js  Resultat efter körning
 │   │   ├── logs-page.js          Loggtabell med filter, sidnumrering och åtgärdsknappar
 │   │   ├── stats-page.js         Nyckeltal, stapeldiagram och att följa upp
+│   │   ├── reviews-page.js       Granskning av recensioner och förfrågningar
+│   │   ├── review-form-page.js   Publikt recensionsformulär med stjärnor
 │   │   └── download-page.js      Publik sida vid fel på nedladdningslänk
 │   ├── webhooks/
 │   │   └── verify.js             HMAC-verifiering
 │   ├── auth.js                   Basic Auth för adminsidor
 │   ├── downloads.js              Signerade nedladdningslänkar och gränser
-│   ├── email.js                  Licensmejl via Resend
+│   ├── email.js                  Licensmejl och recensionsförfrågan via Resend
 │   ├── licenses.js               Licensnycklar
 │   ├── logger.js                 log() och getLogs()
 │   ├── palette.js                Färgextraktion med k-means
 │   ├── products.js               Läsa och uppdatera produkter, kollektioner och paletter
+│   ├── reviews.js                Förfrågningar, recensioner, granskning och synk till Shopify
 │   ├── server.js                 Express-app, publika och skyddade routes
 │   ├── shopify.js                GraphQL-klient med token via client credentials grant
 │   ├── shopify-orders.js         Metafält, taggar och leverans på ordrar
@@ -117,6 +129,7 @@ Node.js 20+ · Express 5 · Shopify Admin GraphQL API · Supabase (Postgres + St
 ├── .gitignore
 ├── package.json
 ├── package-lock.json
+├── vercel.json                   Cron-jobb för recensionsförfrågningar
 └── README.md
 ```
 
@@ -126,7 +139,9 @@ Node.js 20+ · Express 5 · Shopify Admin GraphQL API · Supabase (Postgres + St
 
 **`logs`** – `id`, `created_at`, `source`, `action`, `status`, `target_type`, `target_id`, `target_title`, `batch_id`, `before`, `after`, `message`
 
-**`licenses`** – `id`, `created_at`, `license_key` (unik), `order_id`, `order_name`, `line_item_id`, `product_id`, `product_title`, `variant_title`, `sku`, `customer_email`, `download_count`, `last_downloaded_at`, `email_sent_at` · unik på (`order_id`, `line_item_id`)
+**`licenses`** – `id`, `created_at`, `license_key` (unik), `order_id`, `order_name`, `line_item_id`, `product_id`, `product_title`, `variant_title`, `sku`, `customer_email`, `download_count`, `last_downloaded_at`, `email_sent_at`, `review_requested_at` · unik på (`order_id`, `line_item_id`)
+
+**`reviews`** – `id`, `created_at`, `license_key` (unik, refererar `licenses`), `order_id`, `product_id`, `product_title`, `variant_title`, `rating` (1–5), `title`, `body`, `author_name`, `status` (`pending`/`approved`/`rejected`), `moderated_at`
 
 Row Level Security är aktiverat utan publika policys – bara servern når tabellerna.
 
@@ -138,13 +153,17 @@ Row Level Security är aktiverat utan publika policys – bara servern når tabe
 | `product.custom.dominant_color` | Färg | Den mest dominanta färgen |
 | `product.custom.color_families` | Lista med text | Färgfamiljer med minst 12 % andel |
 | `product.custom.palette_source` | Text | Media-id för bilden paletten räknades fram från |
+| `product.reviews.rating` | Betyg (1–5) | Snittbetyg från godkända recensioner |
+| `product.reviews.rating_count` | Heltal | Antal godkända recensioner |
+| `product.custom.reviews` | JSON | De 10 senaste godkända recensionerna |
 | `order.custom.licenses` | JSON | Licensnycklar och nedladdningslänkar |
 
 ## Säkerhet
 
 - **Webhooks** verifieras med HMAC-SHA256 och `timingSafeEqual`
 - **Adminsidor** skyddas med Basic Auth
-- **Nedladdningar** kräver en giltig licensnyckel, och filerna ligger i en privat bucket med länkar som gäller i 60 sekunder
+- **Nedladdningar och recensioner** kräver en giltig licensnyckel. Filerna ligger i en privat bucket med länkar som gäller i 60 sekunder
+- **Cron-jobbet** kräver `Authorization: Bearer CRON_SECRET`, som Vercel skickar automatiskt
 - **Hemligheter** ligger bara i `.env` och Vercel, aldrig i git
 
 ## Köra lokalt
@@ -169,11 +188,13 @@ npm run dev
 | `SHOPIFY_CLIENT_ID` / `SHOPIFY_CLIENT_SECRET` | Från appen i Shopify Dev Dashboard |
 | `SHOPIFY_API_VERSION` | `2026-10` |
 | `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` | Supabase-projekt |
-| `ADMIN_USER` / `ADMIN_PASSWORD` | Inloggning till adminsidorna (`/batch`, `/stats`, `/logs`) |
-| `APP_URL` | Publik adress, används för webhooks och nedladdningslänkar |
+| `ADMIN_USER` / `ADMIN_PASSWORD` | Inloggning till adminsidorna (`/batch`, `/stats`, `/reviews`, `/logs`) |
+| `APP_URL` | Publik adress, används för webhooks, nedladdnings- och recensionslänkar |
 | `RESEND_API_KEY` / `EMAIL_FROM` | Mejlutskick |
 | `STORAGE_BUCKET` | Bucket med mönsterfiler (`patterns`) |
 | `DOWNLOAD_DAYS` / `DOWNLOAD_LIMIT` | Giltighetstid och max antal nedladdningar |
+| `REVIEW_DELAY_DAYS` | Dagar efter köp innan recensionsförfrågan skickas (`3`) |
+| `CRON_SECRET` | Skyddar `/cron/review-requests` |
 
 ### Shopify-app (Dev Dashboard)
 
@@ -197,11 +218,13 @@ Skriptet hoppar över webhooks som redan är registrerade och kan köras flera g
 
 Repot är kopplat till Vercel och deployas automatiskt vid push till `main`. Miljövariablerna läggs in under Settings → Environment Variables.
 
+`vercel.json` schemalägger recensionsförfrågningarna varje morgon (`0 8 * * *`, UTC). Jobbet syns och kan köras manuellt under Settings → Cron Jobs.
+
 ## Vidareutveckling
 
 - Licensuppgradering (Personlig → Kommersiell) där kunden betalar mellanskillnaden
 - Licensnycklar och nedladdningar på kundens konto
-- Recensioner – förfrågan via mejl efter nedladdning
+- Svara på recensioner som butiksägare
 - Egen domän för mejl
 
 ## Skärmdumpar
@@ -217,3 +240,11 @@ Repot är kopplat till Vercel och deployas automatiskt vid push till `main`. Mil
 | Licensmejl | Skicka mejl igen |
 |---|---|
 | ![Mejl](docs/screenshots/mejl.png) | ![Skicka](docs/screenshots/skicka.png) |
+
+| Recensionsformulär | Granskning av recensioner |
+|---|---|
+| ![Recensionsformulär](docs/screenshots/recensionsformular.png) | ![Granskning](docs/screenshots/recensioner-admin.png) |
+
+| Recensionsmejl | |
+|---|---|
+| ![Recensionsmejl](docs/screenshots/recensera.png) |  |
